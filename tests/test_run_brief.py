@@ -177,7 +177,7 @@ class RunBriefTests(unittest.TestCase):
             elif isinstance(node, ast.Attribute):
                 names.add(node.attr)
         self.assertLessEqual(imported, {"argparse", "datetime", "json", "pathlib", "re", "sys",
-                                        "resolveiq", "resolveiq.brief"})
+                                        "resolveiq", "resolveiq.brief", "resolveiq.pipeline"})
         self.assertFalse(names & {"today", "now", "environ", "getenv", "urlopen", "Popen",
                                   "system", "socket", "request"})
 

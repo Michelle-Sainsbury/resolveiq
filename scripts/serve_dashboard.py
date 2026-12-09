@@ -19,7 +19,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/
           "/app.js": ("app.js", "text/javascript"), "/styles.css": ("styles.css", "text/css")}
 
 
-def make_handler(brief):
+def make_handler(brief, *, allowed_hosts=None):
     check_brief(brief)
 
     class Handler(BaseHTTPRequestHandler):
@@ -27,14 +27,36 @@ def make_handler(brief):
             pass  # Never log submitted ticket contents.
 
         def trusted(self):
-            # Block DNS rebinding and cross-origin browser requests. Local demo only.
-            if self.headers.get("Host") not in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}:
-                self.respond(403, {"error": "Localhost requests only."})
+            # Local mode blocks DNS rebinding. The serverless adapter supplies
+            # deployment hosts and requires an HTTPS same-origin browser request.
+            if allowed_hosts is None:
+                local_hosts = {
+                    f"127.0.0.1:{self.server.server_port}",
+                    f"localhost:{self.server.server_port}",
+                }
+                if self.headers.get("Host") not in local_hosts:
+                    self.respond(403, {"error": "Localhost requests only."})
+                    return False
+            elif self.headers.get("Host", "").lower() not in allowed_hosts:
+                self.respond(403, {"error": "Unrecognized deployment host."})
                 return False
             origin = self.headers.get("Origin")
-            if origin and origin not in {f"http://127.0.0.1:{self.server.server_port}", f"http://localhost:{self.server.server_port}"}:
-                self.respond(403, {"error": "Cross-origin requests are not allowed."})
-                return False
+            if origin:
+                if allowed_hosts is None:
+                    trusted_origins = {
+                        f"http://127.0.0.1:{self.server.server_port}",
+                        f"http://localhost:{self.server.server_port}",
+                    }
+                    if origin not in trusted_origins:
+                        self.respond(403, {"error": "Cross-origin requests are not allowed."})
+                        return False
+                else:
+                    parts = urlsplit(origin)
+                    host = self.headers.get("Host", "").lower()
+                    if (parts.scheme != "https" or parts.netloc.lower() != host
+                            or parts.path or parts.query or parts.fragment or parts.username or parts.password):
+                        self.respond(403, {"error": "Cross-origin requests are not allowed."})
+                        return False
             return True
 
         def respond(self, status, payload, content_type="application/json", download=None):
