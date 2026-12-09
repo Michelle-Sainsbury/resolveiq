@@ -1,0 +1,9 @@
+.git
+.venv
+node_modules
+tests
+docs
+README.md
+data/expected
+*.mp4
+*.pptx

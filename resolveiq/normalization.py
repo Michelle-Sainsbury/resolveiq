@@ -190,10 +190,35 @@ def assess_normalized_ticket(envelope, *, assessment_date, approaching_deadline_
              "provenance": deepcopy(snapshot["field_provenance"].get(evidence["field"].split("[")[0], {}))}
             for evidence in finding["evidence"]
         ]
+    risk["operational_risk"]["findings"] = [
+        deepcopy(finding) for finding in risk["findings"]
+        if not finding["rule"].startswith("validation_")
+    ]
+    for reason in risk["human_review"]["reasons"]:
+        reason["source_evidence"] = [
+            {"field": evidence["field"],
+             "provenance": deepcopy(snapshot["field_provenance"].get(evidence["field"].split("[")[0], {}))}
+            for evidence in reason["evidence"]
+        ]
     if snapshot["normalization_issues"]:
+        for issue in snapshot["normalization_issues"]:
+            risk["human_review"]["reasons"].append({
+                "source": "normalization",
+                "field": issue["field"],
+                "code": issue["code"],
+                "message": issue["message"],
+                "evidence": deepcopy(issue["evidence"]),
+                "source_evidence": [{
+                    "field": issue["field"],
+                    "provenance": deepcopy(snapshot["field_provenance"].get(issue["field"], {})),
+                }],
+            })
+        risk["human_review"]["required"] = True
+        risk["requires_human_review"] = True
         risk["classification"] = "Needs Human Review"
         risk["requires_human_review"] = True
     risk["normalization_issues"] = deepcopy(snapshot["normalization_issues"])
+    risk["human_review"]["required"] = risk["requires_human_review"]
     return {"normalized": snapshot, "validation": validation, "risk": risk,
             "requires_human_review": risk["requires_human_review"],
             "operational_actions_require_human_approval": True}

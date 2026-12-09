@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ResolveIQ · Client operations</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%232a245d%27/%3E%3Cpath d=%27M9 24V8h8q7 0 7 5t-7 5H9m8 0 7 6%27 stroke=%27%239beaff%27 stroke-width=%272.5%27 fill=%27none%27/%3E%3C/svg%3E"><title>ResolveIQ · Client operations</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script></head>
 <body>
 <a href="#main" class="skip">Skip to content</a>
 <aside class="sidebar" aria-label="Application navigation">
@@ -10,17 +10,27 @@
   <div class="sidebar-foot"><span class="status-dot"></span> Read-only workspace<p>Synthetic data · Local demo</p></div>
 </aside>
 <div class="workspace">
-<header class="topbar"><span class="breadcrumb">Workspace <span>/</span> <strong id="breadcrumb">Dashboard</strong></span><span class="pill neutral">Human oversight enabled</span></header>
+<header class="topbar"><span class="breadcrumb">Workspace <span>/</span> <strong id="breadcrumb">Dashboard</strong></span><div class="topbar-actions"><span class="pill neutral">Human oversight enabled</span><button id="launch-showcase" class="primary" type="button" disabled>Launch Showcase <span aria-hidden="true">↗</span></button></div></header>
 <main id="main" tabindex="-1">
   <div class="page-heading"><div><p class="eyebrow">IMPLEMENTATION INTELLIGENCE</p><h1 id="page-title">Client overview</h1><p id="page-subtitle">Understand what needs attention, with evidence behind every finding.</p></div><button id="view-report" class="primary" disabled>View client portfolio brief ↗</button></div>
+  <div id="showcase-hero"></div>
   <section class="scope-bar" aria-label="Client scope"><label for="client">Client workspace<select id="client"><option value="">Choose a client…</option></select></label><div id="assessment-info">Loading available clients…</div><button id="reload" class="secondary" disabled>Reload generated data</button></section>
   <div id="safeguard" class="safeguard"><strong>Advisory only.</strong> No ticket updates or messages. Human decisions required.</div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="error" role="alert" hidden></div>
+  <section id="showcase-tour" aria-label="Showcase tour" hidden></section>
   <section id="content" aria-label="Selected view"></section>
   <footer>Evidence first. Decisions stay with you. <span>ResolveIQ · Synthetic-data MVP</span></footer>
 </main>
 </div>
 <dialog id="ticket-dialog" aria-labelledby="ticket-title"><div class="dialog-top"><p class="eyebrow">TICKET EVIDENCE</p><button id="close-dialog" class="secondary" aria-label="Close ticket details">Close ✕</button></div><div id="ticket-body"></div></dialog>
+<dialog id="showcase-intro" aria-labelledby="intro-title">
+  <div class="intro-frame">
+    <div class="intro-actions"><span class="showcase-label">RESOLVEIQ / OPENING SEQUENCE</span><button id="skip-intro" class="secondary" type="button">Skip Intro</button></div>
+    <div id="intro-art" aria-hidden="true"></div>
+    <div class="intro-title"><p class="showcase-label">CLIENT OPERATIONS INTELLIGENCE</p><h2 id="intro-title">RESOLVE<span>IQ</span></h2><p>See the risks. Understand the evidence. Keep humans in control.</p></div>
+    <ol class="intro-flow" aria-label="ResolveIQ workflow"><li>Intake</li><li>Validation</li><li>Risk intelligence</li><li>Reporting</li></ol>
+  </div>
+</dialog>
 <noscript><p>This dashboard requires JavaScript. Run the Python dashboard server and enable JavaScript to view generated brief data.</p></noscript>
 </body></html>

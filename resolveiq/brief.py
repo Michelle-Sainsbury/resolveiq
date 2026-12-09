@@ -7,7 +7,8 @@ file access. The assessment date is passed in, never read from the system.
 
 Input: a list of complete assess_normalized_ticket outputs and a datetime.date.
 Output: a JSON-serializable dict (see brief_to_json), plus a Markdown view that
-render_brief_markdown generates from that dict alone.
+render_brief_markdown generates from that dict alone. Operational risk and
+human-review requirements are separate dimensions; a ticket may count in both.
 
 Grouping: a record joins a client's brief only when its normalized ticket has a
 present, non-blank string client_id and no validation or normalization issue
@@ -44,6 +45,7 @@ from datetime import date
 
 _LEVEL_KEYS = {"High": "high", "Medium": "medium", "Low": "low"}
 _REVIEW = "Needs Human Review"
+_RISK_LEVELS = ("High", "Medium", "Low", "Undetermined")
 _TOP_KEYS = ("normalized", "validation", "risk", "requires_human_review",
              "operational_actions_require_human_approval")
 _NORMALIZED_KEYS = ("ticket", "source", "raw_record", "field_provenance", "normalization_issues")
@@ -88,11 +90,15 @@ def build_portfolio_brief(assessments, *, assessment_date):
             sections[key].append(entry)
         counts = {key: _count(sections[key]) for key, _ in _SECTIONS}
         counts["total"] = _count(members)
+        risk_counts = _risk_counts(members)
+        review_count = _review_count(members)
         clients.append({
             "client_id": client_id,
             "requires_human_review": any(e["requires_human_review"] for e in members),
             "operational_actions_require_human_approval": True,
             "counts": counts,
+            "operational_risk_counts": risk_counts,
+            "human_review_required": review_count,
             "sections": sections,
         })
 
@@ -101,7 +107,8 @@ def build_portfolio_brief(assessments, *, assessment_date):
     return {
         "summary": {
             "clients": [{"client_id": client["client_id"],
-                         **{key: deepcopy(client["counts"][key]) for key, _ in _SECTIONS}}
+                         "operational_risk_counts": deepcopy(client["operational_risk_counts"]),
+                         "human_review_required": deepcopy(client["human_review_required"])}
                         for client in clients],
             "batch_review_queue": _count(queue),
         },
@@ -114,6 +121,8 @@ def build_portfolio_brief(assessments, *, assessment_date):
             "records_in_batch": _count(entries),
             "records_in_client_briefs": _count(in_clients),
             "records_in_batch_review_queue": _count(queue),
+            "operational_risk_counts": _risk_counts(entries),
+            "human_review_required": _review_count(entries),
         },
         "clients": clients,
         "batch_review_queue": {
@@ -121,6 +130,8 @@ def build_portfolio_brief(assessments, *, assessment_date):
             "requires_human_review": any(e["requires_human_review"] for e in queue),
             "operational_actions_require_human_approval": True,
             "counts": {"total": _count(queue)},
+            "operational_risk_counts": _risk_counts(queue),
+            "human_review_required": _review_count(queue),
             "records": queue,
         },
     }
@@ -147,6 +158,9 @@ def render_brief_markdown(brief):
         f"- Assessment date: {_code(brief['assessment_date'])}",
         f"- Approaching-deadline window in days: {_code(brief['approaching_deadline_days'])}",
         f"- Requires human review: {_yes_no(brief['requires_human_review'])}",
+        "- Operational risk totals (tickets may also require review): "
+        + _risk_count_summary(counts["operational_risk_counts"]),
+        f"- Human-review-required tickets: {_counted(counts['human_review_required'])}",
         "- Operational actions require human approval: "
         + _yes_no(brief["operational_actions_require_human_approval"]),
         f"- Records in batch: {_counted(counts['records_in_batch'])}",
@@ -158,37 +172,45 @@ def render_brief_markdown(brief):
     ]
     for client in brief["summary"]["clients"]:
         lines.append(f"- Client {_code(client['client_id'])}")
-        for key, title in _SECTIONS:
-            lines.append(f"  - {title}: {_counted(client[key])}")
+        lines.append("  - Operational risk: " + _risk_count_summary(client["operational_risk_counts"]))
+        lines.append(f"  - Human review required: {_counted(client['human_review_required'])}")
     lines += [f"- Batch review queue: {_counted(brief['summary']['batch_review_queue'])}", "",
               "## Review items", ""]
     if brief["review_items"]:
         for item in brief["review_items"]:
             lines.append(
-                f"- Client {_code(item['client_id'])}, section {_code(item['section'])}, "
-                f"record {_code(item['record'])}, findings {_code(item['findings'])}, "
-                f"normalization issues {_code(item['normalization_issues'])}")
+                f"- Client {_code(item['client_id'])}, record {_code(item['record'])}, "
+                f"operational risk {_code(item['operational_risk_classification'])}, "
+                f"human review reasons {_code(item['human_review_reasons'])}, "
+                f"operational findings {_code(item['operational_findings'])}")
     else:
         lines.append("None.")
     lines.append("")
     for client in brief["clients"]:
         lines += [f"## Client {_code(client['client_id'])}", "",
+                  "- Operational risk counts (may overlap with human review): "
+                  + _risk_count_summary(client["operational_risk_counts"]),
+                  f"- Human-review-required tickets: {_counted(client['human_review_required'])}",
                   f"- Requires human review: {_yes_no(client['requires_human_review'])}",
                   "- Operational actions require human approval: "
                   + _yes_no(client["operational_actions_require_human_approval"]),
-                  "- Counts:"]
+                  "- Primary compatibility-disposition counts:"]
         for key, title in _SECTIONS:
             lines.append(f"  - {title}: {_counted(client['counts'][key])}")
         lines.append(f"  - Total: {_counted(client['counts']['total'])}")
         lines.append("")
+        lines += ["### Primary compatibility classifications", "",
+                  "These exclusive sections preserve the previous grouping; each record above has separate operational-risk and human-review values.", ""]
         for key, title in _SECTIONS:
-            lines += [f"### {title}", ""]
+            lines += [f"#### {title}", ""]
             lines += _entries(client["sections"][key])
             lines.append("")
     queue = brief["batch_review_queue"]
     lines += ["## Batch review queue", "",
               f"- Criteria: {_code(queue['criteria'])}",
               f"- Requires human review: {_yes_no(queue['requires_human_review'])}",
+              "- Operational risk counts: " + _risk_count_summary(queue["operational_risk_counts"]),
+              f"- Human-review-required tickets: {_counted(queue['human_review_required'])}",
               "- Operational actions require human approval: "
               + _yes_no(queue["operational_actions_require_human_approval"]),
               f"- Records: {_counted(queue['counts']['total'])}", ""]
@@ -238,9 +260,43 @@ def _read(position, assessment, iso_date):
     classification = risk["classification"]
     if classification not in _LEVEL_KEYS and classification != _REVIEW:
         raise _invalid(position, "unrecognized classification")
+    operational = risk.get("operational_risk")
+    review_assessment = risk.get("human_review")
+    if not isinstance(operational, dict) or not isinstance(review_assessment, dict):
+        raise _invalid(position, "operational_risk and human_review dimensions are required")
+    operational_classification = operational.get("classification")
+    if operational_classification not in _RISK_LEVELS:
+        raise _invalid(position, "unrecognized operational-risk classification")
+    if not isinstance(operational.get("findings"), list):
+        raise _invalid(position, "operational risk findings must be a list")
+    if any(finding.get("classification") not in _LEVEL_KEYS
+           or finding.get("rule", "").startswith("validation_")
+           for finding in operational["findings"]):
+        raise _invalid(position, "operational findings must contain only High, Medium, or Low risk signals")
+    expected_operational_findings = [
+        finding for finding in risk["findings"]
+        if not finding["rule"].startswith("validation_")
+    ]
+    if operational["findings"] != expected_operational_findings:
+        raise _invalid(position, "operational findings differ from the evidence-backed risk findings")
+    risk_rank = {"Undetermined": -1, "Low": 0, "Medium": 1, "High": 2}
+    expected_operational_classification = max(
+        (finding["classification"] for finding in expected_operational_findings),
+        key=risk_rank.__getitem__, default="Undetermined")
+    if operational_classification != expected_operational_classification:
+        raise _invalid(position, "operational-risk classification is not supported by its findings")
+    if not isinstance(review_assessment.get("reasons"), list):
+        raise _invalid(position, "human-review reasons must be a list")
     review = assessment["requires_human_review"]
-    if type(review) is not bool or review != (classification == _REVIEW):
-        raise _invalid(position, "requires_human_review disagrees with the classification")
+    if (type(review) is not bool or review != (classification == _REVIEW)
+            or type(review_assessment.get("required")) is not bool
+            or review != review_assessment["required"]
+            or classification != (_REVIEW if review else operational_classification)):
+        raise _invalid(position, "legacy classification and human-review dimension disagree")
+    if review != bool(review_assessment["reasons"]):
+        raise _invalid(position, "human-review reasons disagree with the required flag")
+    if len(review_assessment["reasons"]) != len(validation["issues"]) + len(normalized["normalization_issues"]):
+        raise _invalid(position, "human-review reasons do not preserve each validation and normalization issue")
 
     ticket = normalized["ticket"]
     record = {"batch_position": position}
@@ -249,7 +305,10 @@ def _read(position, assessment, iso_date):
     entry = {
         "record": record,
         "classification": classification,
+        "operational_risk_classification": operational_classification,
+        "operational_findings": deepcopy(operational["findings"]),
         "requires_human_review": review,
+        "human_review_reasons": deepcopy(review_assessment["reasons"]),
         "operational_actions_require_human_approval": True,
         "ticket": deepcopy(ticket),
         "raw_record": deepcopy(normalized["raw_record"]),
@@ -283,6 +342,20 @@ def _review_items(clients):
                     "client_id": client["client_id"],
                     "section": section,
                     "record": deepcopy(entry["record"]),
+                    "operational_risk_classification": entry["operational_risk_classification"],
+                    "human_review_reasons": [
+                        {"source": reason["source"], "field": reason["field"],
+                         "code": reason["code"],
+                         "evidence_fields": [item.get("field", item.get("path"))
+                                             for item in reason.get("evidence", [])]}
+                        for reason in entry["human_review_reasons"]
+                    ],
+                    "operational_findings": [
+                        {"rule": finding["rule"],
+                         "classification": finding["classification"],
+                         "fields": [item.get("field") for item in finding["evidence"]]}
+                        for finding in entry["operational_findings"]
+                    ],
                     "findings": [{"rule": finding["rule"],
                                   "classification": finding["classification"],
                                   "fields": [item.get("field") for item in finding["evidence"]]}
@@ -319,6 +392,19 @@ def _count(entries):
     return {"count": len(entries), "records": [deepcopy(entry["record"]) for entry in entries]}
 
 
+def _risk_counts(entries):
+    return {
+        level.lower(): _count(sorted([e for e in entries if e["operational_risk_classification"] == level],
+                                     key=lambda e: e["record"]["batch_position"]))
+        for level in _RISK_LEVELS
+    }
+
+
+def _review_count(entries):
+    return _count(sorted([e for e in entries if e["requires_human_review"]],
+                         key=lambda e: e["record"]["batch_position"]))
+
+
 def _code(value):
     text = json.dumps(value, sort_keys=True, ensure_ascii=True)
     return "`" + text.replace("`", "\\u0060") + "`"
@@ -336,6 +422,12 @@ def _counted(count):
     return f"{count['count']} (records: {_code(count['records'])})"
 
 
+def _risk_count_summary(counts):
+    return "; ".join(
+        f"{level}: {_counted(counts[level.lower()])}" for level in _RISK_LEVELS
+    )
+
+
 def _entries(entries):
     if not entries:
         return ["None."]
@@ -343,7 +435,8 @@ def _entries(entries):
     for entry in entries:
         lines += [
             f"- Record {_code(entry['record'])}",
-            f"  - Classification: {_code(entry['classification'])}",
+            f"  - Primary compatibility classification: {_code(entry['classification'])}",
+            f"  - Operational risk: {_code(entry['operational_risk_classification'])}",
             f"  - Requires human review: {_yes_no(entry['requires_human_review'])}",
             "  - Operational actions require human approval: "
             + _yes_no(entry["operational_actions_require_human_approval"]),
@@ -353,7 +446,8 @@ def _entries(entries):
             lines.append(f"  - Client evidence: {_code(entry['client_id_evidence'])}")
         lines += _issue_lines("Validation issues", entry["validation"]["issues"])
         lines += _issue_lines("Normalization issues", entry["normalization_issues"])
-        lines += _finding_lines(entry["findings"])
+        lines += _review_reason_lines(entry["human_review_reasons"])
+        lines += _finding_lines(entry["operational_findings"])
     return lines
 
 
@@ -367,10 +461,24 @@ def _issue_lines(title, issues):
     return lines
 
 
+def _review_reason_lines(reasons):
+    if not reasons:
+        return ["  - Human-review reasons: none"]
+    lines = ["  - Human-review reasons:"]
+    for reason in reasons:
+        lines.append(f"    - Source {_code(reason.get('source'))}, field {_code(reason.get('field'))}, "
+                     f"code {_code(reason.get('code'))}: {_code(reason.get('message'))}")
+        for item in reason.get("evidence", []):
+            lines.append(f"      - Evidence: {_code(item)}")
+        for item in reason.get("source_evidence", []):
+            lines.append(f"      - Provenance: {_code(item)}")
+    return lines
+
+
 def _finding_lines(findings):
     if not findings:
-        return ["  - Findings: none"]
-    lines = ["  - Findings:"]
+        return ["  - Operational findings: none"]
+    lines = ["  - Operational findings:"]
     for finding in findings:
         lines.append(f"    - Rule {_code(finding['rule'])}: classification "
                      f"{_code(finding['classification'])}. Explanation: {_code(finding.get('explanation'))}")

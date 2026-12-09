@@ -49,18 +49,32 @@ const base = process.env.DASHBOARD_URL || "http://127.0.0.1:8787";
     });
     await client("client:Client A");
     await check(
-      "Client A cards reflect generated 2/1/4/3 results",
+      "Client A shows operational risk and review counts separately",
       async () => {
         assert.deepEqual(
           await content.locator(".card-number").allTextContents(),
-          ["2", "1", "4", "3"],
+          ["3", "1", "5", "1"],
         );
+        assert.match(await content.innerText(), /3 ticket\(s\) require review/);
       },
     );
+    await check("Risk percentages are count-based and total 100% in every client workspace", async () => {
+      await nav("dashboard");
+      const percentages = async () => content.locator(".chart-filter small").allTextContents();
+      assert.deepEqual(await percentages(), ["30%", "10%", "50%", "10%"]);
+      await client("client:Client B");
+      const clientB = await percentages();
+      assert.deepEqual(clientB, ["12.5%", "12.5%", "50%", "25%"]);
+      assert.equal(clientB.reduce((sum, value) => sum + Number.parseFloat(value), 0), 100);
+      await client("client:Client C");
+      assert.deepEqual(await percentages(), ["0%", "0%", "100%", "0%"]);
+      await client("client:Client A");
+    });
     await nav("tickets");
     await check("Tickets navigation and client isolation", async () => {
       assert.equal(await content.locator("tbody tr").count(), 10);
       assert.ok(!(await content.innerText()).includes("T-106"));
+      assert.match(await content.locator("thead").innerText(), /Risk \/ review/i);
     });
     await content.getByRole("button", { name: "T-101", exact: true }).click();
     await check(
@@ -85,6 +99,8 @@ const base = process.env.DASHBOARD_URL || "http://127.0.0.1:8787";
       const text = await page.locator("#ticket-body").innerText();
       assert.match(text, /Needs Human Review/);
       assert.match(text, /High/);
+      assert.match(text, /Operational risk findings/);
+      assert.match(text, /Human-review reasons/);
       assert.match(text, /overdue/);
       assert.match(text, /Unknown · null/);
       assert.match(text, /Human decisions required/);
@@ -237,7 +253,13 @@ const base = process.env.DASHBOARD_URL || "http://127.0.0.1:8787";
       async () => {
         assert.deepEqual(
           await content.locator(".report-counts li").allTextContents(),
-          ["High: 2", "Medium: 1", "Low: 4", "Needs Human Review: 3"],
+          [
+            "High operational risk: 3",
+            "Medium operational risk: 1",
+            "Low operational risk: 5",
+            "Undetermined operational risk: 1",
+            "Human review required: 3",
+          ],
         );
         assert.equal(await content.locator(".report-ticket").count(), 10);
         assert.equal(
@@ -250,7 +272,7 @@ const base = process.env.DASHBOARD_URL || "http://127.0.0.1:8787";
         );
         assert.match(
           await content.innerText(),
-          /overall classifications, not approved work priorities/,
+          /separate assessment dimensions/,
         );
       },
     );

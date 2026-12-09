@@ -13,6 +13,7 @@ from .normalization import normalize_csv_tickets, normalize_json_ticket, assess_
 
 LEVELS = ("High", "Medium", "Low", "Needs Human Review")
 SECTIONS = ("high", "medium", "low", "human_review")
+OPERATIONAL_RISK_LEVELS = ("High", "Medium", "Low", "Undetermined")
 
 
 def parse_date(value):
@@ -53,6 +54,10 @@ def check_brief(brief):
         queue = brief["batch_review_queue"]
         if queue["counts"]["total"] != counted(queue["records"]):
             raise ValueError
+        if queue["operational_risk_counts"] != risk_counted(queue["records"]):
+            raise ValueError
+        if queue["human_review_required"] != review_counted(queue["records"]):
+            raise ValueError
         if queue["operational_actions_require_human_approval"] is not True:
             raise ValueError
         if type(queue["requires_human_review"]) is not bool or queue["requires_human_review"] != any(e["requires_human_review"] for e in queue["records"]):
@@ -76,7 +81,13 @@ def check_brief(brief):
                 raise ValueError
             if type(client["requires_human_review"]) is not bool or client["requires_human_review"] != any(e["requires_human_review"] for e in members):
                 raise ValueError
-            expected_summary.append({"client_id": client["client_id"], **{key: client["counts"][key] for key in SECTIONS}})
+            if client["operational_risk_counts"] != risk_counted(members):
+                raise ValueError
+            if client["human_review_required"] != review_counted(members):
+                raise ValueError
+            expected_summary.append({"client_id": client["client_id"],
+                                     "operational_risk_counts": client["operational_risk_counts"],
+                                     "human_review_required": client["human_review_required"]})
             if not isinstance(client["client_id"], str) or not client["client_id"].strip():
                 raise ValueError
             for section in SECTIONS:
@@ -90,10 +101,22 @@ def check_brief(brief):
                         raise ValueError
         if brief["summary"]["clients"] != expected_summary or not isinstance(brief["review_items"], list):
             raise ValueError
+        if brief["counts"]["operational_risk_counts"] != risk_counted(entries):
+            raise ValueError
+        if brief["counts"]["human_review_required"] != review_counted(entries):
+            raise ValueError
         for entry in entries:
             if entry["classification"] not in LEVELS:
                 raise ValueError
             if type(entry["requires_human_review"]) is not bool or entry["requires_human_review"] != (entry["classification"] == "Needs Human Review"):
+                raise ValueError
+            if entry["operational_risk_classification"] not in OPERATIONAL_RISK_LEVELS:
+                raise ValueError
+            if type(entry["human_review_reasons"]) is not list or entry["requires_human_review"] != bool(entry["human_review_reasons"]):
+                raise ValueError
+            if not isinstance(entry["operational_findings"], list):
+                raise ValueError
+            if entry["classification"] != ("Needs Human Review" if entry["requires_human_review"] else entry["operational_risk_classification"]):
                 raise ValueError
             if entry["operational_actions_require_human_approval"] is not True:
                 raise ValueError
@@ -106,6 +129,17 @@ def check_brief(brief):
 
 def counted(entries):
     return {"count": len(entries), "records": [deepcopy(e["record"]) for e in entries]}
+
+
+def risk_counted(entries):
+    return {level.lower(): counted(sorted([e for e in entries if e["operational_risk_classification"] == level],
+                                          key=lambda e: e["record"]["batch_position"]))
+            for level in OPERATIONAL_RISK_LEVELS}
+
+
+def review_counted(entries):
+    return counted(sorted([e for e in entries if e["requires_human_review"]],
+                          key=lambda e: e["record"]["batch_position"]))
 
 
 def scope_brief(brief, client=None, queue=False):
@@ -126,13 +160,17 @@ def scope_brief(brief, client=None, queue=False):
         scoped["review_items"] = [i for i in scoped["review_items"] if i["client_id"] == client]
         scoped["batch_review_queue"]["records"] = []
         scoped["batch_review_queue"]["counts"]["total"] = counted([])
+        scoped["batch_review_queue"]["operational_risk_counts"] = risk_counted([])
+        scoped["batch_review_queue"]["human_review_required"] = counted([])
         scoped["batch_review_queue"]["requires_human_review"] = False
     grouped = sorted([e for c in scoped["clients"] for section in SECTIONS for e in c["sections"][section]], key=lambda e: e["record"]["batch_position"])
     waiting = scoped["batch_review_queue"]["records"]
     scoped["summary"]["batch_review_queue"] = counted(waiting)
     scoped["counts"] = {"records_in_batch": counted(grouped + waiting),
                         "records_in_client_briefs": counted(grouped),
-                        "records_in_batch_review_queue": counted(waiting)}
+                        "records_in_batch_review_queue": counted(waiting),
+                        "operational_risk_counts": risk_counted(grouped + waiting),
+                        "human_review_required": review_counted(grouped + waiting)}
     scoped["requires_human_review"] = any(e["requires_human_review"] for e in grouped + waiting)
     return scoped
 

@@ -27,8 +27,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from resolveiq import assess_normalized_ticket, normalize_json_ticket  # noqa: E402
-from resolveiq.brief import brief_to_json, build_portfolio_brief, render_brief_markdown  # noqa: E402
+from resolveiq.brief import brief_to_json, render_brief_markdown  # noqa: E402
+from resolveiq.pipeline import build_brief_from_tickets  # noqa: E402
 
 OUTPUT_NAMES = ("brief.json", "brief.md")
 DEFAULT_TICKETS = _ROOT / "data" / "tickets" / "tickets.json"
@@ -80,9 +80,7 @@ def main(argv=None):
                   "refusing to overwrite it. Nothing was written.", file=sys.stderr)
             return 1
 
-    assessments = [assess_normalized_ticket(normalize_json_ticket(record), assessment_date=args.date)
-                   for record in records]
-    brief = build_portfolio_brief(assessments, assessment_date=args.date)
+    brief = build_brief_from_tickets(records, assessment_date=args.date)
 
     try:
         args.out.mkdir(parents=True, exist_ok=True)

@@ -12,7 +12,7 @@ const titles = {
   ],
   tickets: [
     "Ticket workspace",
-    "Review status, intake gaps and the evidence supporting each classification.",
+    "Review status, intake gaps, and evidence supporting operational-risk assessments and human-review status.",
   ],
   bottlenecks: [
     "Bottlenecks & review",
@@ -37,13 +37,16 @@ const state = {
   preview: null,
   generation: 0,
 };
-const levels = ["High", "Medium", "Low", "Needs Human Review"];
+const riskLevels = ["High", "Medium", "Low", "Undetermined"];
+const levels = riskLevels;
 const tone = (level) =>
   ({
     High: "high",
     Medium: "medium",
     Low: "low",
+    Undetermined: "neutral",
     "Needs Human Review": "review",
+    "No Human Review": "neutral",
   })[level] || "neutral";
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
@@ -177,7 +180,7 @@ function factsSummary(entries) {
     ["open", "in_progress", "blocked"].includes(e.ticket.status),
   ).length;
   const overdue = entries.filter((e) =>
-    e.findings.some((f) => f.rule === "overdue"),
+    e.operational_findings.some((f) => f.rule === "overdue"),
   ).length;
   const owners = { missing: 0, null: 0, blank: 0, malformed: 0 };
   for (const entry of entries) {
@@ -204,7 +207,7 @@ function overview() {
   const all = rows(),
     cards = el("div", undefined, "cards");
   for (const level of levels) {
-    const count = all.filter((e) => e.classification === level).length;
+    const count = state.brief.counts.operational_risk_counts[level.toLowerCase()].count;
     const c = button(
       "",
       () => {
@@ -220,20 +223,18 @@ function overview() {
       el("span", String(count), "card-number"),
       el(
         "span",
-        level === "Needs Human Review"
-          ? "Data quality needs clarification"
-          : "View tickets and cited evidence →",
+        "Operational risk outcome · inspect evidence →",
         "card-note",
       ),
     );
     cards.append(c);
   }
-  $("content").append(cards);
+  $("content").append(cards, riskDistribution(all));
   const grid = el("div", undefined, "grid-two"),
     left = el("section", undefined, "panel"),
     right = el("section", undefined, "panel");
   left.append(
-    heading("Portfolio signals", "Facts from the selected generated brief."),
+    heading("Portfolio signals", "Operational risk and data-quality review are counted separately."),
   );
   const metrics = factsSummary(all),
     metricGrid = el("div", undefined, "metrics");
@@ -248,7 +249,7 @@ function overview() {
       append(
         el("div", undefined, "metric"),
         el("span", title),
-        el("strong", String(metrics[key])),
+        animatedMetric(metrics[key]),
       ),
     );
   append(left, metricGrid);
@@ -269,20 +270,18 @@ function overview() {
   );
   right.append(
     heading(
-      "Human review comes first",
-      "Counts reflect overall classification, not every underlying signal.",
+      "Human review and risk signals",
+      `${state.brief.counts.human_review_required.count} ticket(s) require human review; these may also have supported operational risk.`,
     ),
   );
   const highReview = all.filter(
-    (e) =>
-      e.requires_human_review &&
-      e.findings.some((f) => f.classification === "High"),
+    (e) => e.requires_human_review && e.operational_risk_classification === "High",
   );
   append(
     right,
     el(
       "div",
-      `${highReview.length} review ticket(s) retain an independently supported High finding.`,
+      `${state.brief.counts.human_review_required.count} ticket(s) require review; ${highReview.length} retain a supported High risk finding.`,
       "notice",
     ),
     el(
@@ -311,14 +310,21 @@ function overview() {
   section.append(
     heading(
       "Flagged tickets",
-      "High, Medium and Human Review tickets within this scope.",
+      "High, Medium, Undetermined, and tickets requiring human review.",
       button("View all tickets →", () => {
         state.filter = "";
         location.hash = "tickets";
       }),
     ),
   );
-  section.append(ticketTable(all.filter((e) => e.classification !== "Low")));
+  section.append(
+    ticketTable(
+      all.filter(
+        (e) => e.requires_human_review ||
+          ["High", "Medium", "Undetermined"].includes(e.operational_risk_classification),
+      ),
+    ),
+  );
   $("content").append(section);
 }
 function ticketTable(entries) {
@@ -333,7 +339,7 @@ function ticketTable(entries) {
     tr = el("tr");
   for (const h of [
     "Ticket / request",
-    "Classification",
+    "Risk / review",
     "Owner",
     "Due date",
     "Intake",
@@ -363,9 +369,10 @@ function ticketTable(entries) {
       ),
     );
     row.append(cell);
-    const classification = el("td");
-    classification.append(badge(entry.classification));
-    row.append(classification);
+    const assessmentCell = el("td");
+    append(assessmentCell, badge(entry.operational_risk_classification),
+      badge(entry.requires_human_review ? "Needs Human Review" : "No Human Review"));
+    row.append(assessmentCell);
     for (const value of [shown(t, "owner"), shown(t, "due_date")])
       row.append(el("td", value));
     row.append(
@@ -402,11 +409,11 @@ function ticketView(bottlenecks = false) {
   search.value = state.search;
   search.id = "ticket-search";
   searchLabel.append(search);
-  const filterLabel = el("label", "Classification"),
+  const filterLabel = el("label", "Assessment filter"),
     filter = el("select");
   filter.id = "risk-filter";
-  for (const level of ["", ...levels]) {
-    const o = el("option", level || "All classifications");
+  for (const level of ["", ...riskLevels, "Needs Human Review"]) {
+    const o = el("option", level || "All assessment outcomes");
     o.value = level;
     filter.append(o);
   }
@@ -423,11 +430,11 @@ function ticketView(bottlenecks = false) {
       (e) =>
         (!bottlenecks ||
           e.requires_human_review ||
-          e.findings.some(
-            (f) =>
-              f.classification === "High" || f.rule === "approaching_deadline",
-          )) &&
-        (!state.filter || e.classification === state.filter) &&
+          ["High", "Medium", "Undetermined"].includes(e.operational_risk_classification)) &&
+        (!state.filter ||
+          (state.filter === "Needs Human Review"
+            ? e.requires_human_review
+            : e.operational_risk_classification === state.filter)) &&
         (!state.search ||
           [e.record.ticket_id, e.ticket.title, e.ticket.owner].some(
             (v) =>
@@ -443,7 +450,7 @@ function ticketView(bottlenecks = false) {
     $("content").append(
       el(
         "p",
-        "Unverified dependencies do not automatically mean a blocker. A review classification can retain a High operational finding.",
+        "Unverified dependencies do not automatically mean a blocker. Review status is separate from the operational-risk outcome.",
         "text-small",
       ),
     );
@@ -493,6 +500,31 @@ function issueView(issue) {
       el("summary", `Source evidence · ${issue.field}`),
       el("pre", json(issue.evidence)),
     );
+    section.append(detail);
+  }
+  if (issue.source_evidence) {
+    const detail = el("details");
+    append(
+      detail,
+      el("summary", `Provenance · ${issue.field}`),
+      el("pre", json(issue.source_evidence)),
+    );
+    section.append(detail);
+  }
+  return section;
+}
+
+function reviewReasonView(reason) {
+  const section = el("section", undefined, "review-reason");
+  append(section, el("h4", `${reason.field} · ${reason.code}`), el("p", reason.message));
+  if (reason.evidence) {
+    const detail = el("details");
+    append(detail, el("summary", `Review evidence · ${reason.field}`), el("pre", json(reason.evidence)));
+    section.append(detail);
+  }
+  if (reason.source_evidence) {
+    const detail = el("details");
+    append(detail, el("summary", `Source provenance · ${reason.field}`), el("pre", json(reason.source_evidence)));
     section.append(detail);
   }
   return section;
@@ -629,7 +661,8 @@ function openTicket(entry, history = []) {
   append(
     body,
     title,
-    badge(entry.classification),
+    badge(entry.operational_risk_classification),
+    badge(entry.requires_human_review ? "Needs Human Review" : "No Human Review"),
     el("p", shown(t, "title"), "text-small"),
   );
   const facts = el("div", undefined, "detail-facts");
@@ -668,8 +701,14 @@ function openTicket(entry, history = []) {
     );
   issues.forEach((issue) => body.append(issueView(issue)));
   body.append(dependencyView(entry, history));
-  body.append(el("h3", "Classification findings & supporting evidence"));
-  entry.findings.forEach((finding) => body.append(findingView(finding)));
+  body.append(el("h3", "Operational risk findings"));
+  if (!entry.operational_findings.length)
+    body.append(el("p", "No operational findings were produced.", "text-small"));
+  entry.operational_findings.forEach((finding) => body.append(findingView(finding)));
+  body.append(el("h3", "Human-review reasons"));
+  if (!entry.human_review_reasons.length)
+    body.append(el("p", "No data-quality review is required for this ticket.", "text-small"));
+  entry.human_review_reasons.forEach((reason) => body.append(reviewReasonView(reason)));
   const source = el("details");
   append(
     source,
@@ -710,31 +749,21 @@ function readableReport() {
     ),
   );
   const counts = el("ul", undefined, "report-counts");
-  for (const level of levels)
-    counts.append(
-      el(
-        "li",
-        `${level}: ${rows().filter((e) => e.classification === level).length}`,
-      ),
-    );
-  report.append(counts);
+  for (const level of riskLevels)
+    counts.append(el("li", `${level} operational risk: ${state.brief.counts.operational_risk_counts[level.toLowerCase()].count}`));
+  counts.append(el("li", `Human review required: ${state.brief.counts.human_review_required.count}`));
+  report.append(counts, reportReviewSpotlight(rows()));
   append(
     report,
     el(
       "p",
-      "These are overall classifications, not approved work priorities. Review cases can retain independent High, Medium or Low findings. All operational actions require human approval.",
+      "Operational risk and human review are separate assessment dimensions; the review count may overlap with every risk outcome. These signals do not assign work. All operational actions require human approval.",
       "notice",
     ),
   );
-  for (const level of levels) {
-    const entries = rows().filter((e) => e.classification === level);
-    const section = el("section", undefined, "report-section");
-    section.append(el("h3", `${level} · ${entries.length}`));
-    if (!entries.length)
-      section.append(
-        el("p", "No records in this classification.", "text-small"),
-      );
-    for (const entry of entries) {
+  const section = el("section", undefined, "report-section");
+  section.append(el("h3", `Tickets · ${rows().length}`));
+  for (const entry of rows()) {
       const card = el("article", undefined, "report-ticket");
       append(
         card,
@@ -743,7 +772,8 @@ function readableReport() {
           () => openTicket(entry),
           "link",
         ),
-        badge(entry.classification),
+        badge(entry.operational_risk_classification),
+        badge(entry.requires_human_review ? "Needs Human Review" : "No Human Review"),
       );
       if (Object.hasOwn(entry.ticket, "title"))
         card.append(el("p", shown(entry.ticket, "title"), "text-small"));
@@ -758,7 +788,10 @@ function readableReport() {
       card.append(dependencyView(entry));
       const issues = issueList(entry);
       issues.forEach((issue) => card.append(issueView(issue)));
-      entry.findings.forEach((finding) => card.append(findingView(finding)));
+      append(card, el("h4", "Operational risk findings"));
+      entry.operational_findings.forEach((finding) => card.append(findingView(finding)));
+      append(card, el("h4", "Human-review reasons"));
+      entry.human_review_reasons.forEach((reason) => card.append(reviewReasonView(reason)));
       const full = el("details");
       full.className = "record-evidence";
       append(
@@ -768,9 +801,8 @@ function readableReport() {
       );
       card.append(full);
       section.append(card);
-    }
-    report.append(section);
   }
+  report.append(section);
   return report;
 }
 
@@ -832,7 +864,7 @@ async function reportView() {
     const text = state.preview
       ? state.preview.markdown
       : await (await request("/api/report" + query())).text();
-    if (generation !== state.generation || state.page !== "reports") return;
+    if (generation !== state.generation || state.page !== "reports" || !panel.isConnected) return;
     state.report = text;
     markdown.textContent = text;
     mdButton.disabled = false;
@@ -994,7 +1026,7 @@ function settingsView() {
     ),
     el(
       "p",
-      "High: valid active blocked or overdue tickets. Medium: valid active tickets due within the configured window. Low: no elevated signal under these rules, or inactive completed/cancelled tickets. Missing or contradictory required information takes precedence as Needs Human Review.",
+      "Operational risk and human-review status are separate assessment dimensions. High: a supported blocked-status or overdue finding. Medium: an active ticket due today through the configured deadline window, inclusive, without a higher finding. Low: completed/cancelled status, or a valid active status and due date with no elevated signal. Undetermined: available evidence is insufficient to establish an operational-risk outcome. Missing, malformed, or contradictory required information requires human review but does not suppress independently supported operational-risk findings.",
       "text-small",
     ),
   );
@@ -1002,6 +1034,8 @@ function settingsView() {
 }
 function render() {
   header();
+  $("showcase-hero").hidden = state.page !== "dashboard" || showcase.active;
+  $("showcase-hero").classList.toggle("hero-compact", Boolean(state.brief));
   $("content").replaceChildren();
   if (!state.brief) {
     $("content").append(
@@ -1048,6 +1082,7 @@ async function init() {
     $("assessment-info").textContent =
       `Assessment: ${catalog.assessment_date} · ${catalog.approaching_deadline_days}-day deadline window`;
     $("reload").disabled = false;
+    $("launch-showcase").disabled = !catalog.clients.length && !catalog.queue_available;
     status("Choose a client. No ticket records have been loaded.");
   } catch (e) {
     status("No generated data is available.");
@@ -1057,4 +1092,289 @@ async function init() {
     );
   }
 }
+
+/* Showcase presentation reads the existing scoped records and never scores them. */
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const svg = (tag, attributes = {}) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+};
+
+function networkArt() {
+  const art = svg("svg", { viewBox: "0 0 620 300", class: "network-art", "aria-hidden": "true" });
+  const paths = [
+    "M-10 152 H110 L153 106 H223 L263 150",
+    "M-10 236 H115 L177 187 H231 L263 150",
+    "M35 36 H145 L198 76 H250 L263 150",
+    "M355 150 L403 103 H476 L526 56 H640",
+    "M355 150 L413 193 H492 L548 237 H640",
+    "M355 150 H640",
+  ];
+  paths.forEach((d) => art.append(svg("path", { d, pathLength: 1, class: "network-wire" })));
+  for (const [cx, cy] of [[110,152],[153,106],[115,236],[177,187],[145,36],[198,76],[403,103],[526,56],[413,193],[548,237],[490,150]])
+    art.append(svg("circle", { cx, cy, r: 4, class: "network-node" }));
+  for (const r of [54, 78, 101, 125])
+    art.append(svg("circle", { cx: 309, cy: 150, r, class: "network-orbit" }));
+  art.append(svg("path", { d: "M309 100 L353 125 V175 L309 200 L265 175 V125 Z", class: "network-core" }));
+  art.append(svg("path", { d: "M290 172 V128 H313 Q332 128 332 143 Q332 155 315 155 H290 M312 155 L333 175", class: "network-mark" }));
+  return art;
+}
+
+function riskDistribution(entries) {
+  const panel = el("section", undefined, "panel risk-distribution");
+  panel.append(heading("Risk distribution", "Select an operational-risk outcome to inspect the matching records. Human review is counted separately."));
+  const grid = el("div", undefined, "distribution-grid");
+  const chart = svg("svg", { viewBox: "0 0 200 200", class: "risk-dial", "aria-hidden": "true" });
+  const ring = { cx: 100, cy: 100, r: 76, pathLength: 100 };
+  chart.append(svg("circle", { ...ring, class: "dial-track" }));
+  const legend = el("div", undefined, "distribution-legend");
+  let offset = 0;
+  const segments = [];
+  const percentages = distributionPercentages(entries);
+  const highlight = (active) => segments.forEach((arc) => {
+    arc.classList.toggle("dial-dimmed", Boolean(active && arc !== active));
+  });
+  for (const [index, level] of riskLevels.entries()) {
+    const count = entries.filter((entry) => entry.operational_risk_classification === level).length;
+    const share = entries.length ? (count / entries.length) * 100 : 0;
+    const arc = share ? svg("circle", {
+      ...ring, class: `dial-arc ${tone(level)}`, transform: "rotate(-90 100 100)",
+      "stroke-dasharray": `${share === 100 ? 100 : Math.max(0.2, share - 1.2)} 100`,
+      "stroke-dashoffset": -offset,
+    }) : null;
+    if (arc) { chart.append(arc); segments.push(arc); }
+    offset += share;
+    const pick = button("", () => { state.filter = level; location.hash = "tickets"; }, `chart-filter ${tone(level)}`);
+    append(pick, el("span", "", "chart-dot"), el("span", level), el("strong", String(count)), el("small", percentages[index]));
+    pick.addEventListener("pointerenter", () => highlight(arc));
+    pick.addEventListener("pointerleave", () => highlight(null));
+    pick.addEventListener("focus", () => highlight(arc));
+    pick.addEventListener("blur", () => highlight(null));
+    legend.append(pick);
+  }
+  const dial = el("div", undefined, "dial-shell");
+  append(dial, chart, append(el("div", undefined, "dial-total"), el("strong", String(entries.length)), el("span", "TICKETS")));
+  append(grid, dial, legend);
+  return append(panel, grid);
+}
+
+function distributionPercentages(entries) {
+  if (!entries.length) return riskLevels.map(() => "0%");
+  const rawTenths = riskLevels.map((level) =>
+    (entries.filter((entry) => entry.operational_risk_classification === level).length * 1000) / entries.length,
+  );
+  const tenths = rawTenths.map(Math.floor);
+  const remaining = 1000 - tenths.reduce((sum, value) => sum + value, 0);
+  const remainderOrder = rawTenths
+    .map((value, index) => ({ index, remainder: value - tenths[index] }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (let i = 0; i < remaining; i++) tenths[remainderOrder[i].index]++;
+  return tenths.map((value) => {
+    const whole = Math.floor(value / 10);
+    const decimal = value % 10;
+    return `${whole}${decimal ? `.${decimal}` : ""}%`;
+  });
+}
+
+function animatedMetric(value) {
+  const node = el("strong", String(value));
+  if (!value || reducedMotion.matches) return node;
+  const start = performance.now();
+  const tick = (now) => {
+    if (!node.isConnected) return;
+    const progress = reducedMotion.matches ? 1 : Math.min(1, (now - start) / 620);
+    node.textContent = String(Math.round(value * (1 - (1 - progress) ** 3)));
+    if (progress < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return node;
+}
+
+const intro = $("showcase-intro");
+let introTimer;
+function openIntro() {
+  if (intro.open) return;
+  intro.showModal();
+  // Reduced motion leaves the static opening in place until explicitly dismissed.
+  if (!reducedMotion.matches) introTimer = setTimeout(() => intro.close(), 6100);
+}
+$("skip-intro").addEventListener("click", () => intro.close());
+intro.addEventListener("close", () => clearTimeout(introTimer));
+reducedMotion.addEventListener("change", () => {
+  if (reducedMotion.matches) clearTimeout(introTimer);
+});
+$("intro-art").append(networkArt());
+
+const hero = $("showcase-hero");
+hero.className = "showcase-hero";
+const heroCopy = el("div", undefined, "hero-copy");
+append(heroCopy,
+  el("p", "RESOLVEIQ / OPERATIONS INTELLIGENCE", "showcase-label"),
+  el("h2", "Clarity in the signal."),
+  el("p", "See the risks. Understand the evidence. Keep humans in control."),
+  button("Play cinematic intro", openIntro, "secondary intro-trigger"),
+);
+append(hero, heroCopy, networkArt());
+
+const showcase = { active: false, index: 0, paused: true, timer: null, token: 0 };
+const tour = $("showcase-tour");
+const scenes = [
+  ["01 / TICKET ENTERS", "A ticket enters ResolveIQ", "A ticket is a task or issue in a client implementation. Preview the original synthetic T-106 record using the existing intake form.", "intake", "Client B"],
+  ["02 / CHECK INFORMATION", "ResolveIQ checks the information", "ResolveIQ checks required client, owner, deadline, status, and dependency information. Missing, invalid, or contradictory values are flagged rather than guessed.", "tickets", "Client B"],
+  ["03 / IDENTIFY RISKS", "ResolveIQ identifies risks", "Read Client A’s four operational-risk outcomes and separate review count, then follow T-106’s overdue evidence and owner-review reason in Client B.", "dashboard", "Client A"],
+  ["04 / CLIENT BRIEF", "ResolveIQ creates a client portfolio brief", "See what needs attention across Client B’s tickets, with supporting evidence from the existing report.", "reports", "Client B"],
+  ["05 / HUMAN DECISION", "A human makes the decisions", "A reviewer can clarify ownership or decide whether to follow up. ResolveIQ does not assign work, change tickets, approve escalations, or contact clients.", "settings", "Client B"],
+  ["CLOSING", "From scattered tickets to clearer decisions.", "Created by Michelle Sainsbury and Huma Ali", "settings", "Client B"],
+];
+
+function spotlightFact(label, value) {
+  return append(el("div", undefined, "spotlight-fact"), el("span", label), el("strong", value));
+}
+
+function reportReviewSpotlight(entries) {
+  const entry = entries.find((record) => record.requires_human_review &&
+    record.operational_findings.some((finding) => finding.classification === "High"));
+  if (!entry) return document.createDocumentFragment();
+  const id = entry.record.ticket_id || `Record ${entry.record.batch_position}`;
+  const finding = entry.operational_findings.find((item) => item.classification === "High");
+  return append(el("aside", undefined, "review-spotlight"),
+    append(el("div"), el("p", "REVIEW SPOTLIGHT", "showcase-label"),
+      el("h3", id), el("p", finding.explanation)),
+    append(el("div", undefined, "spotlight-status"), badge(entry.operational_risk_classification),
+      badge("Needs Human Review"), button("Inspect evidence", () => openTicket(entry))),
+  );
+}
+
+function clearTourTimer() {
+  clearTimeout(showcase.timer);
+  showcase.timer = null;
+}
+function setTourPlayback(paused) {
+  clearTourTimer();
+  showcase.paused = paused;
+  const toggle = $("tour-playback");
+  if (toggle) toggle.textContent = paused ? "Resume" : "Pause";
+  if (!paused && showcase.active && showcase.index < scenes.length - 1)
+    showcase.timer = setTimeout(() => showScene(showcase.index + 1), 15000);
+}
+function exitShowcase() {
+  clearTourTimer();
+  showcase.active = false;
+  showcase.token++;
+  tour.hidden = true;
+  tour.replaceChildren();
+  $("showcase-hero").hidden = state.page !== "dashboard";
+  $("launch-showcase").focus();
+}
+async function showScene(index, detail = "") {
+  const riskDetail = detail === "ticket";
+  if (!showcase.active || index < 0 || index >= scenes.length) return;
+  clearTourTimer();
+  const token = ++showcase.token;
+  showcase.index = index;
+  const [label, title, copy, route, preferred] = scenes[index];
+  const page = riskDetail ? "tickets" : route;
+  const finale = index === scenes.length - 1;
+  if (index === 0 || finale) showcase.paused = true;
+  tour.className = finale ? "tour-deck tour-finale" : "tour-deck";
+  const titleNode = el("h2", title);
+  titleNode.id = "showcase-step-title";
+  titleNode.tabIndex = -1;
+  const description = append(el("div", undefined, "tour-copy"),
+    el("p", label, "showcase-label"),
+    ...(finale ? [el("p", "RESOLVEIQ", "finale-wordmark")] : []),
+    titleNode, el("p", copy),
+  );
+  if (finale) description.append(el("p", "ResolveIQ doesn’t replace human judgment—it gives implementation professionals the information they need to recognize risks earlier and make better decisions.", "closing-takeaway"));
+  const actions = el("div", undefined, "tour-actions");
+  const previous = button("Previous", () => showScene(index - 1));
+  const next = button("Next", () => showScene(index + 1), "primary");
+  const toggle = button(showcase.paused ? "Resume" : "Pause", () => setTourPlayback(!showcase.paused));
+  toggle.id = "tour-playback";
+  previous.disabled = index === 0;
+  next.disabled = finale;
+  toggle.disabled = finale;
+  append(actions, previous, next, toggle, button("Restart", () => {
+    showcase.paused = reducedMotion.matches;
+    showScene(0);
+  }), button("Exit", exitShowcase));
+  const progress = el("ol", undefined, "tour-progress");
+  progress.setAttribute("aria-label", "Showcase progress");
+  scenes.slice(0, -1).forEach(([sceneLabel], i) => {
+    const step = el("li", sceneLabel.split(" / ")[1]);
+    if (i === index || (finale && i === scenes.length - 2)) step.setAttribute("aria-current", "step");
+    progress.append(step);
+  });
+  tour.replaceChildren(progress, description, actions);
+  tour.hidden = false;
+  if (finale) tour.append(networkArt());
+  titleNode.focus({ preventScroll: true });
+
+  const requested = riskDetail ? "Client B" : preferred;
+  const client = state.catalog.clients.includes(requested) ? requested : state.catalog.clients[0];
+  const scope = client ? `client:${client}` : "queue";
+  const loadNeeded = $("client").value !== scope || !state.brief || (index !== 1 && Boolean(state.preview));
+  $("client").value = scope;
+  state.filter = "";
+  state.search = "";
+  $("ticket-dialog").close();
+  // Change the real route, then use its normal data-loading and rendering path.
+  if (location.hash !== "#" + page) history.pushState(null, "", "#" + page);
+  if (loadNeeded) await loadScope();
+  if (token !== showcase.token || !showcase.active || $("client").value !== scope) return;
+  navigate();
+  const entries = rows();
+  const example = entries.find((entry) => entry.record.ticket_id === "T-106") ||
+    entries.find((entry) => entry.requires_human_review) || entries[0];
+  if (index === 0 && example && $("intake-data")) {
+    $("intake-data").value = json(example.raw_record);
+    $("intake-data").rows = 6;
+    description.append(append(el("div", undefined, "spotlight-facts"),
+      spotlightFact("Original ticket", example.record.ticket_id || "No ticket ID provided"),
+      spotlightFact("Implementation task", shown(example.ticket, "title")),
+      spotlightFact("Client", shown(example.ticket, "client_id")),
+    ));
+  }
+  if (index === 2 && !riskDetail && state.catalog.clients.includes("Client B")) {
+    description.append(button("Follow T-106 back to Client B", () => showScene(index, "ticket")));
+  }
+  if ((index === 1 || (index === 2 && riskDetail) || index === 4) && example) {
+    const facts = el("div", undefined, "spotlight-facts");
+    const id = example.record.ticket_id || `Record ${example.record.batch_position}`;
+    const overdue = example.findings.find((finding) => finding.rule === "overdue");
+    const owner = issueList(example).find((issue) => issue.field === "owner");
+    const ownerLabel = owner?.code === "missing" ? "Not provided" : shown(example.ticket, "owner");
+    if (index === 1) {
+      append(facts, spotlightFact("Ticket", id), spotlightFact("Owner", ownerLabel),
+        spotlightFact("Human review status", example.requires_human_review ? "Needs Human Review" : "No Human Review"));
+    } else if (index === 2) {
+      append(facts, spotlightFact("Recorded deadline", shown(example.ticket, "due_date")),
+        spotlightFact("Operational risk", overdue ? overdue.classification + " · Overdue" : example.operational_risk_classification),
+        spotlightFact("Human review status", example.requires_human_review ? "Needs Human Review" : "No Human Review"));
+    } else {
+      append(facts, spotlightFact("Review question", owner ? "Can a reviewer clarify ownership?" : "What follow-up does the evidence support?"),
+        spotlightFact("Operational approval", example.operational_actions_require_human_approval ? "Required" : "See recorded approval flag"));
+    }
+    description.append(facts, button(`Open evidence · ${id}`, () => {
+      if (token !== showcase.token || $("client").value !== scope || !rows().includes(example)) return;
+      setTourPlayback(true);
+      openTicket(example);
+      const details = $("ticket-body").querySelector(".finding-evidence");
+      if (details) details.open = true;
+    }));
+  }
+  setTourPlayback(showcase.paused);
+}
+$("launch-showcase").addEventListener("click", () => {
+  showcase.active = true;
+  showcase.paused = reducedMotion.matches;
+  showScene(0);
+});
+$("client").addEventListener("change", () => { if (showcase.active) exitShowcase(); });
+$("reload").addEventListener("click", () => { if (showcase.active) exitShowcase(); });
+document.querySelector("nav").addEventListener("click", () => { if (showcase.active) exitShowcase(); });
+$("content").addEventListener("focusin", () => {
+  if (showcase.active && !showcase.paused) setTourPlayback(true);
+});
 init();
