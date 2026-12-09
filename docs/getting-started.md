@@ -70,31 +70,37 @@ To generate and serve the bundled dataset in one command instead:
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/serve_dashboard.py --date 2026-11-04
 ```
 
-## 4. Read the risk signals and review flags
+## 4. Read operational risk and human review separately
 
-| Overall result | Meaning under the current rules |
-| --- | --- |
-| **High** | A valid active ticket is recorded as blocked or is overdue. |
-| **Medium** | A valid active ticket is due today or within three calendar days by default, without a High finding. |
-| **Low** | A valid ticket is completed or cancelled, or the rules found no elevated signal. |
-| **Needs Human Review** | Validation or normalization flagged missing, invalid, contradictory, or ambiguous information. |
+ResolveIQ now reports two dimensions. They can overlap: human review does not
+erase a risk finding, and an operational-risk classification does not approve an
+action.
+
+| Dimension | Outcome | Meaning under the existing rules |
+| --- | --- | --- |
+| Operational risk | **High** | A recorded blocked status or an overdue active ticket supports a High finding. |
+| Operational risk | **Medium** | An active ticket is due today through three calendar days away, inclusive, without a higher finding. |
+| Operational risk | **Low** | A completed/cancelled status, or a valid active status and due date with no elevated signal, supports Low. |
+| Operational risk | **Undetermined** | Available evidence cannot establish an operational-risk outcome. For example, an active ticket without a usable due date and without another supported signal. |
+| Human review | **Needs Human Review** | Validation or normalization found missing, invalid, contradictory, or ambiguous information. Review has separate explicit reasons. |
 
 Findings cite the fields and recorded values behind each rule. Where applicable,
 they show the date calculation and source provenance. A dependency ID is a
 reference; it does not establish that the other ticket exists, is unresolved,
 or caused a blocker.
 
-- **T-101** is High because its recorded status is blocked. Its November 6
+- **T-101** has High operational risk because its recorded status is blocked. Its November 6
   deadline also produces a Medium finding, two days from the assessment date.
-- **T-106** needs human review because the owner is null. Its separate High
+- **T-106** has High operational risk and Needs Human Review because its owner is null. Its High
   finding still shows that its November 1 deadline is overdue. Missing owner
-  information does not prove the ticket is unassigned.
+  information does not prove the ticket is unassigned. Review does not suppress
+  the independent overdue finding.
 - **T-111** has no client ID. ResolveIQ puts it in the batch review queue
-  without guessing a client.
+  without guessing a client; its operational risk is reported separately.
 
 ResolveIQ preserves missing values and available evidence. A review flag asks
 a person to check the information. Every operational action still requires
-human approval, regardless of classification. The demo does not update tickets,
+human approval, regardless of either assessment dimension. The demo does not update tickets,
 assign work, or send messages.
 
 ## 5. View or download a report
@@ -102,8 +108,11 @@ assign work, or send messages.
 Open **Reports** with a client or the batch queue selected. Expand a finding
 for its evidence and provenance, or expand the full assessed record for more
 context. JSON and Markdown downloads cover the selected scope only. The CLI
-files from step 2 cover the whole batch: 20 tickets, with 2 High, 2 Medium,
-7 Low, and 9 needing human review (including one in the batch queue).
+files from step 2 cover the whole batch. Their separate totals are 4 High, 2
+Medium, 11 Low, and 3 Undetermined operational-risk outcomes; 9 tickets require
+human review. The dimensions overlap: 20 unique tickets are counted once in
+the risk dimension, while review is a separate count. One ticket is in the
+batch review queue because it has no usable client ID.
 
 Use JSON for full structured records and dependency lists. Some dependency
 references are omitted from the current Markdown report. The

@@ -312,15 +312,18 @@ class SummaryTests(BriefTestBase):
     def expected_client(self, client_id, high=(), medium=(), low=(), human_review=()):
         def counted(refs):
             return {"count": len(refs), "records": list(refs)}
-        return {"client_id": client_id, "high": counted(high), "medium": counted(medium),
-                "low": counted(low), "human_review": counted(human_review)}
+        return {"client_id": client_id,
+                "operational_risk_counts": {"high": counted(high), "medium": counted(medium),
+                                             "low": counted(low), "undetermined": counted(())},
+                "human_review_required": counted(human_review)}
 
     def test_summary_has_per_client_counts_and_the_queue_size(self):
         self.assertEqual(self.brief["summary"], {
             "clients": [
                 self.expected_client("Client A", high=[ref(1, "T-1")], medium=[ref(2, "T-2")]),
                 self.expected_client("Client B", low=[ref(3, "T-3"), ref(4, "T-4")]),
-                self.expected_client("Client C", high=[ref(9, "T-9")], human_review=[ref(8, "T-8")]),
+                self.expected_client("Client C", high=[ref(9, "T-9")], low=[ref(8, "T-8")],
+                                     human_review=[ref(8, "T-8")]),
                 self.expected_client(WEIRD_CLIENT, low=[ref(10, "T-10")]),
             ],
             "batch_review_queue": {"count": 3, "records": [ref(5, "T-5"), ref(6), ref(7, "T-7")]},
@@ -329,8 +332,8 @@ class SummaryTests(BriefTestBase):
     def test_summary_agrees_with_the_client_sections(self):
         for summary, client in zip(self.brief["summary"]["clients"], self.brief["clients"]):
             self.assertEqual(summary["client_id"], client["client_id"])
-            for key, _ in self.LEVELS:
-                self.assertEqual(summary[key], client["counts"][key])
+            self.assertEqual(summary["operational_risk_counts"], client["operational_risk_counts"])
+            self.assertEqual(summary["human_review_required"], client["human_review_required"])
         self.assertEqual(self.brief["summary"]["batch_review_queue"],
                          self.brief["batch_review_queue"]["counts"]["total"])
 
@@ -338,6 +341,10 @@ class SummaryTests(BriefTestBase):
         brief = build_portfolio_brief([], assessment_date=TODAY)
         self.assertEqual(brief["summary"],
                          {"clients": [], "batch_review_queue": {"count": 0, "records": []}})
+        self.assertEqual(brief["counts"]["operational_risk_counts"], {
+            "high": {"count": 0, "records": []}, "medium": {"count": 0, "records": []},
+            "low": {"count": 0, "records": []}, "undetermined": {"count": 0, "records": []}})
+        self.assertEqual(brief["counts"]["human_review_required"], {"count": 0, "records": []})
 
     def test_summary_comes_first_in_the_json(self):
         keys = list(json.loads(brief_to_json(self.brief)))
@@ -354,9 +361,9 @@ class SummaryTests(BriefTestBase):
         block = lines[summary_at:review_at]
         for client in self.brief["summary"]["clients"]:
             at = block.index("- Client " + code(client["client_id"]))
-            for offset, (key, title) in enumerate(self.LEVELS, start=1):
-                self.assertTrue(block[at + offset].startswith(
-                    f"  - {title}: {client[key]['count']} (records: "), block[at + offset])
+            self.assertTrue(block[at + 1].startswith("  - Operational risk: High:"), block[at + 1])
+            self.assertTrue(block[at + 2].startswith(
+                f"  - Human review required: {client['human_review_required']['count']} (records: "), block[at + 2])
         queue = self.brief["summary"]["batch_review_queue"]
         self.assertTrue(any(line.startswith(f"- Batch review queue: {queue['count']} (records: ")
                             for line in block))
@@ -368,7 +375,20 @@ def finding_entry(rule, classification, *fields):
 
 class ReviewItemTests(BriefTestBase):
     def item(self, client_id, section, record, findings, review, normalization_issues=()):
+        operational = [found for found in findings if not found["rule"].startswith("validation_")]
+        rank = {"Low": 0, "Medium": 1, "High": 2}
+        risk_class = max((f["classification"] for f in operational), key=rank.__getitem__, default="Undetermined")
+        reasons = [{"source": "validation", "field": f["fields"][0],
+                    "code": f["rule"].removeprefix("validation_"), "evidence_fields": f["fields"]}
+                   for f in findings if f["rule"].startswith("validation_")]
+        reasons.extend({"source": "normalization", "field": issue["field"],
+                        "code": issue["code"], "evidence_fields": []}
+                       for issue in normalization_issues)
         return {"client_id": client_id, "section": section, "record": record,
+                "operational_risk_classification": risk_class,
+                "human_review_reasons": reasons,
+                "operational_findings": [finding_entry(f["rule"], f["classification"], *f["fields"])
+                                          for f in operational],
                 "findings": list(findings), "normalization_issues": list(normalization_issues),
                 "requires_human_review": review, "operational_actions_require_human_approval": True}
 
@@ -462,7 +482,8 @@ class ReviewItemTests(BriefTestBase):
                 self.assertTrue(all(isinstance(name, str) and name for name in found["fields"]))
 
     def test_review_items_have_no_free_text(self):
-        allowed = {"client_id", "section", "record", "findings", "normalization_issues",
+        allowed = {"client_id", "section", "record", "operational_risk_classification",
+                   "human_review_reasons", "operational_findings", "findings", "normalization_issues",
                    "requires_human_review", "operational_actions_require_human_approval"}
         for item in self.brief["review_items"]:
             self.assertEqual(set(item), allowed)
@@ -503,9 +524,10 @@ class ReviewItemTests(BriefTestBase):
         block = lines[start + 1:end]
         for item in self.brief["review_items"]:
             self.assertIn(
-                f"- Client {code(item['client_id'])}, section {code(item['section'])}, "
-                f"record {code(item['record'])}, findings {code(item['findings'])}, "
-                f"normalization issues {code(item['normalization_issues'])}", block)
+                f"- Client {code(item['client_id'])}, record {code(item['record'])}, "
+                f"operational risk {code(item['operational_risk_classification'])}, "
+                f"human review reasons {code(item['human_review_reasons'])}, "
+                f"operational findings {code(item['operational_findings'])}", block)
 
     def test_empty_batch_has_no_review_items(self):
         brief = build_portfolio_brief([], assessment_date=TODAY)

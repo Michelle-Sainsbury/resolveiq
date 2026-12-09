@@ -37,7 +37,7 @@ use the server for its scoped data API. There are no production data connections
 
 ## User flows
 
-- **Dashboard:** Actual classification totals, active-ticket facts, overdue
+- **Dashboard:** Separate operational-risk and human-review totals, active-ticket facts, overdue
   findings, owner-information gaps, listed dependencies, intake gaps, and flagged
   tickets. Owner counts distinguish absent, null, blank, and malformed values;
   none establishes whether work is genuinely unassigned. A separate signal calls
@@ -51,7 +51,7 @@ use the server for its scoped data API. There are no production data connections
   unrelated-client previews produce a visible error. Malformed source records
   can be inspected in the separate queue. Maximum HTTP request: 1 MB; preview
   batch: 1–500 records. UI file limit is 900 KB.
-- **Tickets:** Search by ID, title, or owner; filter classification; open a ticket
+- **Tickets:** Search by ID, title, or owner; filter operational risk or review status; open a ticket
   for source description, required fields, validation and normalization issues,
   all independent findings, exact evidence values, calculations, and provenance.
   Missing, null, blank, empty dependency lists, and malformed values are distinct.
@@ -63,8 +63,9 @@ use the server for its scoped data API. There are no production data connections
   and navigation never searches another client's records or retrieves new data.
 - **Bottlenecks:** Read supported elevated findings and data-quality review cases.
   Dependency references never imply that the referenced work exists or is blocked.
-- **Reports:** Read classification totals and per-ticket explanations, owner/date
-  information, dependency references, and review guidance. Expand evidence and
+- **Reports:** Read operational-risk totals and separate human-review counts,
+  which may overlap, plus per-ticket explanations, owner/date information,
+  dependency references, and review guidance. Expand evidence and
   provenance for each finding, or expand the full assessed record. These views
   present existing assessments; they add no classification or priority rules.
   The full original Markdown is available in a separate expandable section.
@@ -112,7 +113,7 @@ belongs to the separate Cycle 2 path, and its integration remains a joint decisi
 | --- | --- |
 | Client selector; Dashboard/Tickets/Bottlenecks/Reports/Settings | Implemented, plus Ticket intake |
 | Intake completeness and missing-information review | Existing validator, displayed without filling gaps |
-| High/Medium/Low/Needs Human Review with exact evidence | Existing assessor; independent findings preserved |
+| Separate High/Medium/Low/Undetermined operational risk and Needs Human Review, with exact evidence | Implemented; independent risk findings remain visible on review-required tickets |
 | Due dates, owner, status, dependency references, source provenance | Displayed with explicit unknowns |
 | Client-specific portfolio brief and human-review queue | Existing builder/renderer; server-side scoping |
 | Human decisions required; no automatic source writes/sends | Preserved |
@@ -126,10 +127,13 @@ belongs to the separate Cycle 2 path, and its integration remains a joint decisi
 | Cycle 2 full regression/eval card; timed manual baseline | Not evaluated by this dashboard task; no accuracy/time-saving claim |
 
 The representative fixture has 20 records. At 2026-11-04 and a three-day window,
-Client A has 2 High / 1 Medium / 4 Low / 3 Human Review; Client B has 0 / 1 / 2 / 5;
-Client C has one Low; T-111 is alone in the separate queue. T-106 belongs under
-Human Review for its missing owner and still displays its independent overdue
-High finding. These are generated fixture results, not production measurements.
+the operational-risk totals are High 4 / Medium 2 / Low 11 / Undetermined 3;
+nine tickets separately require human review. Client A has High 3 / Medium 1 /
+Low 5 / Undetermined 1, with three review-required tickets. Client B has High 1 /
+Medium 1 / Low 4 / Undetermined 2, with five review-required tickets. Client C
+has one Low; T-111 is alone in the separate batch review queue. T-106 is both
+High operational risk for its overdue deadline and review-required for its null
+owner. These are generated fixture results, not production measurements.
 
 ## Tests
 
@@ -159,3 +163,9 @@ mobile layout. It also checks owner distinctions, field-specific guidance,
 dependency navigation and ambiguity, exact expandable record preservation, and
 unchanged Markdown downloads. It intentionally evaluates the UI; it is not a statistical accuracy
 or usability study. The default Chrome path is the macOS Applications path.
+
+Latest local regression run on December 9, 2026: **157 Python tests**, **33
+dashboard browser checks**, and **7 Showcase browser checks** passed. These are
+development/regression results, not independent human validation or a usability
+study. See the [classification evaluation record](classification-evaluation.md)
+for the retrospective results and their limits.

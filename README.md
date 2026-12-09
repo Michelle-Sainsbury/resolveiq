@@ -18,12 +18,14 @@ normalization adapters for CSV text and supported GitHub issue records supplied
 by a separate reader. ResolveIQ does not retrieve GitHub issues through a live API.
 
 Normalization and validation check whether required ticket information is
-missing, invalid, or contradictory. When those checks flag a ticket, its overall
-classification is **Needs Human Review**, even if there is also evidence that it
-is overdue or blocked. ResolveIQ preserves missing information and the evidence
-it has without guessing values. For example, an empty dependency list confirms
-that none are listed; a null list means the information is unknown. The checks
-apply to required fields on the normalized ticket, not arbitrary source metadata.
+missing, invalid, or contradictory. ResolveIQ reports operational risk and human
+review as separate dimensions: a ticket can be **High** operational risk and
+also **Needs Human Review**. If evidence is insufficient to assess operational
+risk, that dimension is **Undetermined**. ResolveIQ preserves missing
+information and the evidence it has without guessing values. For example, an
+empty dependency list confirms that none are listed; a null list means the
+information is unknown. The checks apply to required fields on the normalized
+ticket, not arbitrary source metadata.
 
 ## Features
 
@@ -119,8 +121,8 @@ full CLI demonstration. The repository is public.
 
 The dashboard originated on `michelle/dashboard` and is now included in `main`.
 The screenshot was captured from a November 2026 demonstration.
-Client B has eight tickets: 0 High, 1 Medium, 2 Low, and 5 needing human review.
-The capture predates a display refinement that adds ticket titles to the cards.
+This earlier screenshot predates the separate assessment-dimension view. The
+current dashboard shows operational-risk totals and human-review totals separately.
 
 ### Showcase presentation and video
 
@@ -169,7 +171,8 @@ Open `brief.md` in that folder with a text editor. `brief.json` contains the
 structured report, including full records and provenance. The date must be
 provided explicitly; the runner never substitutes today's date.
 
-Verified results for this dataset and assessment date:
+The legacy primary-disposition totals for this dataset and assessment date remain
+unchanged for compatibility:
 
 | Scope | High | Medium | Low | Needs Human Review | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -179,12 +182,18 @@ Verified results for this dataset and assessment date:
 | Batch review queue | 0 | 0 | 0 | 1 | 1 |
 | **Overall** | **2** | **2** | **7** | **9** | **20** |
 
+The current operational-risk totals are High 4, Medium 2, Low 11, and
+Undetermined 3. Nine tickets require human review; that count overlaps the risk
+totals rather than replacing them. Client A has High 3 / Medium 1 / Low 5 /
+Undetermined 1 and 3 review-required tickets. Client B has High 1 / Medium 1 /
+Low 4 / Undetermined 2 and 5 review-required tickets.
+
 Examples worth inspecting:
 
 - **T-101:** High because its status is blocked; a separate Medium finding
   records that its deadline is two days away.
-- **T-106:** Needs Human Review because its owner is null, while its overdue High
-  finding remains visible. This explains why Client B's primary High count is zero.
+- **T-106:** High operational risk because it is overdue, and Needs Human Review
+  because its owner is null. Both dimensions and their evidence remain visible.
 - **T-114:** Needs Human Review because blocked status conflicts with an empty
   dependency list; the supported blocked High finding is retained.
 - **T-111:** Missing client ID sends the record to the batch review queue rather
@@ -236,23 +245,28 @@ Run the complete suite from the repository root:
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
 
-Verification on macOS with Python 3.9.6 against the shared implementation at
-`482cb7ea1bb6a1ca158acbfa9ffb1df6e2e21efd`:
+Verification ran on macOS with Python 3.9.6 in this local consolidation
+checkout, based on PR #13 head `d179e8ec5d67d8592a609aa0c7e5df9bb30ffc46`,
+with the classification and Showcase integrations described above:
 
 | Area | Checks passed |
 | --- | ---: |
 | Validation | 14 |
 | Risk assessment | 15 |
 | Normalization | 22 |
+| Separate classification dimensions | 10 |
 | Portfolio brief | 43 |
 | Reporting runner | 21 |
 | Dashboard (Python) | 21 |
 | Shared ticket pipeline | 2 |
 | Vercel adapter | 8 |
-| **Python total** | **146** |
-| Dashboard (Playwright/Chrome) | 32 |
+| Showcase execution trace | 1 |
+| **Python total** | **157** |
+| Dashboard (Playwright/Chrome) | 33 |
+| Showcase (Playwright/Chrome) | 7 |
 
-Python: zero failures, errors, or skips. Browser: zero failures or page errors.
+Python: 157 passed, 0 failed, 0 errors, 0 skipped. Dashboard browser: 33 passed,
+0 failed. Showcase browser: 7 passed. Neither browser suite reported page errors.
 For optional browser tooling and commands, see the [dashboard guide](docs/dashboard.md#tests).
 
 The 20-ticket synthetic demo produced both report files with the totals above.
@@ -263,6 +277,13 @@ Michelle corrected her own T-104 assessment from Medium to Low after identifying
 an error. All 20 records were fictional; no real client records were used. This
 teammate evaluation measures agreement, not independently established ground-truth
 accuracy, production performance, or time savings.
+
+The December 9 retrospective replay evaluated the same 20 recovered records
+through the separate operational-risk and human-review outputs. The historical
+single-label agreement remains 60% overall and 33.3% for the 12 separate Round 1
+records; the replay is not a new human evaluation and does not establish improved
+accuracy. See the [retrospective evaluation and rule-conformance record](docs/classification-evaluation.md)
+for ticket-level results, test scope, and limitations.
 
 ## Limitations
 
@@ -310,15 +331,19 @@ or report grants approval to act. Ticket text is treated as data, not instructio
 
 - **Ticket intake validation:** Checks ticket ID, client ID, owner, status, due
   date, and dependencies; flags missing, malformed, or contradictory information.
-- **Four classifications:** High, Medium, Low, and Needs Human Review. The default
-  approaching-deadline window is three calendar days, inclusive.
+- **Separate assessment dimensions:** Operational risk is High, Medium, Low, or
+  Undetermined. Human review is a separate required/not-required status with
+  explicit reasons. The older `classification` field remains a compatibility
+  disposition; new views use the two explicit dimensions. The default
+  approaching-deadline window remains three calendar days, inclusive.
 - **Evidence explanations:** Risk findings retain supporting fields, recorded
   values, date calculations where applicable, and source provenance.
 - **Client portfolio briefs:** Group records by a valid, unflagged client ID;
   keep incomplete tickets in that client's Human Review section and put records
   without a verified client ID in a separate batch review queue.
 - **Preserved context:** Keep supported independent findings even when a ticket
-  needs review. Missing owner information can coexist with an overdue High finding.
+  needs review. Missing owner information can coexist with an overdue High
+  operational-risk assessment.
 - **Repeatable reporting:** Produce JSON and Markdown from the same assessed
   batch without modifying source tickets or executing operational actions.
 
@@ -372,34 +397,45 @@ uses an explicit `datetime.date` and a configurable non-negative integer
 calendar-day window. It never uses the system clock or changes the ticket.
 Invalid assessment arguments raise `TypeError` (date) or `ValueError` (window).
 
-Rules apply in this order:
+Operational-risk rules retain their existing thresholds:
 
-| Overall classification | Rule |
+| Operational-risk outcome | Rule |
 | --- | --- |
-| Needs Human Review | Any missing, malformed, or contradictory information from validation |
-| Low | Valid completed or cancelled ticket; deadline rules do not apply |
-| High | Valid active ticket is blocked or overdue |
-| Medium | Valid active ticket is due today through 3 calendar days away, inclusive (configurable) |
-| Low | Valid active ticket has no elevated status signal and falls outside the deadline window |
+| High | Supported blocked-status or overdue finding |
+| Medium | Active ticket due today through 3 calendar days away, inclusive (configurable), without a higher finding |
+| Low | Completed/cancelled status, or valid active status/date with no elevated signal |
+| Undetermined | Available evidence is insufficient to establish an operational-risk outcome |
+
+Human review is a separate dimension. Any validation or normalization issue
+requires review and retains its field, reason, evidence, and provenance. A
+review-required ticket can also have a supported High, Medium, Low, or
+Undetermined operational-risk outcome. The existing `classification` field is
+retained as a compatibility disposition (`Needs Human Review` when review is
+required; otherwise the operational-risk outcome); the dashboard and current
+reports display the separate dimensions.
 
 Exactly 3 days away is Medium; 4 days away is Low under the default window.
 All independently supported findings are retained, including both blocked and
-overdue signals. Validation issues always determine the overall outcome first;
-supported operational findings can still be shown under Needs Human Review.
-Malformed status or date values are never used to infer operational signals.
+overdue signals. Missing or malformed applicable status/date evidence does not
+become Low; it produces Undetermined unless another supported operational
+finding establishes a risk level. Malformed values are never repaired or used
+to infer unsupported signals.
 
-Every result includes the classification, assessment date, configured window,
-validation issues, and findings. Each finding names its rule and explanation,
-cites field-level evidence, and includes calculated day counts where relevant.
+Every result includes `operational_risk.classification` and its operational
+findings, `human_review.required` and its explicit reasons, the compatibility
+classification, assessment date, configured window, validation issues, and all
+findings. Each finding names its rule and explanation, cites field-level
+evidence, and includes calculated day counts where relevant. Review reasons and
+operational findings retain source provenance in normalized assessments.
 Evidence distinguishes absent fields (`present: false`, no value) from explicit
 null (`present: true`, `value: null`). Date calculations use the result's explicit
 assessment date and configured window. Contradictory dependency findings also
 cite ticket ID, status, and the dependency list to preserve context.
 
-`requires_human_review` indicates data-quality issues only.
-`operational_actions_require_human_approval` is always `true`, including for
-valid High, Medium, and Low results. Assessments do not approve or execute any
-updates, escalations, communications, or other operational actions.
+`requires_human_review` indicates data-quality review only.
+`operational_actions_require_human_approval` is always `true` for every outcome.
+Assessments do not approve or execute any updates, escalations, communications,
+or other operational actions.
 
 ```python
 from datetime import date
@@ -409,7 +445,8 @@ risk = assess_ticket_risk({
     "ticket_id": "T-101", "client_id": "C-10", "owner": "Synthetic Owner",
     "status": "open", "due_date": "2026-11-08", "dependencies": [],
 }, assessment_date=date(2026, 11, 5))
-# risk["classification"] == "Medium" (3 calendar days remaining)
+# risk["operational_risk"]["classification"] == "Medium" (3 days remaining)
+# risk["human_review"]["required"] is False
 # risk["requires_human_review"] is False
 # risk["operational_actions_require_human_approval"] is True
 ```
@@ -473,17 +510,19 @@ envelope = normalize_json_ticket({
 })
 assessment = assess_normalized_ticket(envelope, assessment_date=date(2026, 11, 5))
 # assessment["risk"]["classification"] == "Medium"
+# assessment["risk"]["operational_risk"]["classification"] == "Medium"
 ```
 
 `assess_normalized_ticket` accepts adapter-generated envelopes and returns an
 independent normalized snapshot, the unchanged validator's result, and an
-enriched risk result. Use this wrapper rather than passing only `ticket` to the
-risk function: unresolved normalization issues force the overall classification
-to Needs Human Review even when the mapped ticket passes validation. Supported
-independent findings remain available; each risk finding gains `source_evidence`
-linking internal fields to provenance. Normalization issues are also included in
-the risk result. Assessment date and threshold have the existing risk API's
-requirements. Arbitrary or tampered envelope structures are not a supported API.
+enriched risk result with separate `operational_risk` and `human_review`
+objects. Use this wrapper rather than passing only `ticket` to the risk function:
+unresolved normalization issues set the review-required dimension even when the
+mapped ticket passes validation. Supported independent findings remain available;
+each risk finding and review reason gains source provenance. The compatibility
+`classification` remains Needs Human Review when review is required. Assessment
+date and threshold have the existing risk API's requirements. Arbitrary or
+tampered envelope structures are not a supported API.
 
 Data-quality `requires_human_review` is distinct from operational approval.
 The wrapper and its risk result always report
@@ -503,19 +542,23 @@ because required-field mappings remain unresolved.
 accepts a list of complete `assess_normalized_ticket` outputs and an explicit
 `datetime.date`. Assessments must share that date and the same deadline window.
 It returns a JSON-serializable dictionary with `summary`, `review_items`,
-per-client `sections` and counts, a `batch_review_queue`, assessment settings,
-and the human-review/approval flags. Record references retain batch position
-and a ticket ID when one is available; no missing ID is generated.
+per-client sections, separate operational-risk and human-review counts, a
+`batch_review_queue`, assessment settings, and approval flags. Operational-risk
+counts include every ticket once across High/Medium/Low/Undetermined; the
+human-review count is an independent count and can overlap. Record references
+retain batch position and a ticket ID when one is available; no missing ID is
+generated.
 
 `brief_to_json(brief)` serializes the dictionary deterministically.
 `render_brief_markdown(brief)` creates its Markdown view. Import these functions
 from `resolveiq.brief`. The library performs no file writes; `scripts/run_brief.py`
 handles reading the JSON batch and writing the two report files.
 
-Review items list High and Human Review records with all their findings, rule
-names, classifications, and supporting field references. Medium and Low records
-remain in their respective client sections. Client IDs are checked for structure
-and validation/normalization flags, not verified against an external client
+Review items list High and human-review-required records with their operational
+risk outcome, review reasons, findings, and supporting fields. The legacy
+exclusive sections remain for compatibility; every ticket entry also carries
+both assessment dimensions. Client IDs are checked for structure and
+validation/normalization flags, not verified against an external client
 directory or user-permission system.
 
 ### Existing user stories

@@ -89,8 +89,13 @@ class DashboardTests(unittest.TestCase):
         original = next(e for e in records(self.brief) if e['record']['ticket_id'] == 'T-106')
         self.assertEqual(entry, original)
         self.assertEqual(entry['classification'], 'Needs Human Review')
+        self.assertEqual(entry['operational_risk_classification'], 'High')
+        self.assertEqual(entry['human_review_reasons'][0]['field'], 'owner')
         self.assertIsNone(entry['ticket']['owner'])
         self.assertIn('overdue', [f['rule'] for f in entry['findings']])
+        self.assertEqual(scoped['counts']['operational_risk_counts']['high']['count'], 1)
+        self.assertEqual(scoped['counts']['human_review_required']['count'], 5)
+        self.assertIn('T-106', [e['ticket_id'] for e in scoped['counts']['human_review_required']['records']])
         self.assertTrue(entry['operational_actions_require_human_approval'])
         self.assertTrue(scoped['operational_actions_require_human_approval'])
 

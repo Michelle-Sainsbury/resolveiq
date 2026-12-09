@@ -26,14 +26,14 @@ python3 scripts/run_brief.py --date 2026-11-04 --out /tmp/resolveiq-brief-output
 ```
 It reads `data/tickets/tickets.json` and prints the two files it wrote: `/tmp/resolveiq-brief-output/brief.md` (the readable brief) and `/tmp/resolveiq-brief-output/brief.json` (the same brief as structured data). Open `brief.md` in any text editor, or on macOS run `open /tmp/resolveiq-brief-output/brief.md`. The date is always given, never read from the clock. Running it twice gives byte-identical output.
 
-**2. Read the header.** Assessment date, the 3-day approaching-deadline window, "Requires human review: yes," "Operational actions require human approval: yes." *Say:* it only reports. A person decides what to do.
+**2. Read the header.** Assessment date, the 3-day approaching-deadline window, "Requires human review: yes," and "Operational actions require human approval: yes." *Say:* it reports operational risk and information quality separately. A person decides what to do.
 
-**3. Read the Summary.** Per client: High / Medium / Low / Human Review counts, plus the batch review queue. *Say:* Client A has 2 High, 1 Medium, 4 Low and 3 for review. Client B has 0 High, 1 Medium, 2 Low and 5 for review.
+**3. Read the Summary.** The operational-risk totals are High 4, Medium 2, Low 11, and Undetermined 3. Nine tickets also require human review; that count is a separate, overlapping dimension. Client A has High 3 / Medium 1 / Low 5 / Undetermined 1 and 3 review-required tickets. Client B has High 1 / Medium 1 / Low 4 / Undetermined 2 and 5 review-required tickets. Client C has one Low. T-111 is in the separate batch review queue.
 
 **4. Three examples to point at.**
 - **T-101** (Client A): blocked, so High, and it is also near its deadline. Both findings are kept.
-- **T-106 and T-114**: a ticket in Human Review can also carry a High finding. T-106 (Client B) has no owner, so its overall classification is Human Review, but its overdue High finding is kept. That is why Client B shows High: 0 in the counts. T-114 (Client A) has contradictory data, so it is also in Human Review, and its blocked High finding is kept. *Say:* read Review items, not just the counts.
-- **T-111**: no client ID, so it goes to the batch review queue and is not guessed into a client.
+- **T-106 and T-114**: a ticket can simultaneously have operational risk and require human review. T-106 (Client B) has a null owner and an overdue deadline: High operational risk and Needs Human Review. T-114 (Client A) has contradictory data and a blocked status: High operational risk and Needs Human Review. Both independent High findings are preserved. *Say:* read both dimensions and the review reasons.
+- **T-111**: no usable client ID, so it goes to the batch review queue and is not guessed into a client. Its operational-risk result is Undetermined because the available fields do not establish a risk classification.
 
 **5. What not to claim.** The 20 of 20 match uses expected results we computed from the same rules, so it is not independent accuracy. Nothing here measures time saved. Real GitHub issues all go to human review until a field mapping is approved.
 

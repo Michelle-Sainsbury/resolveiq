@@ -9,9 +9,11 @@ from .validation import validate_ticket
 def assess_ticket_risk(ticket, *, assessment_date, approaching_deadline_days=3):
     """Assess a decoded JSON ticket using an explicit datetime.date.
 
-    Validation issues take precedence over operational signals. Findings retain
-    independently supported signals even when the overall outcome needs review.
-    No result authorizes an operational action.
+    The legacy ``classification`` field is a compatibility disposition: it is
+    Needs Human Review when validation requires review, otherwise it mirrors the
+    operational-risk outcome. ``operational_risk`` and ``human_review`` are
+    independent assessment dimensions; supported operational findings remain
+    available when human review is required. No result authorizes an action.
     """
     if type(assessment_date) is not date:
         raise TypeError("assessment_date must be a datetime.date (not a datetime).")
@@ -74,13 +76,41 @@ def assess_ticket_risk(ticket, *, assessment_date, approaching_deadline_days=3):
                     add("outside_deadline_window", "Low", "No elevated risk detected by the status and deadline rules.",
                         fields, days_remaining=remaining)
 
-    needs_review = validation["requires_human_review"]
-    classification = "Needs Human Review" if needs_review else max(
-        (finding["classification"] for finding in findings),
-        key={"Low": 0, "Medium": 1, "High": 2}.__getitem__,
+    operational_findings = [
+        finding for finding in findings
+        if not finding["rule"].startswith("validation_")
+    ]
+    risk_levels = {"Undetermined": -1, "Low": 0, "Medium": 1, "High": 2}
+    operational_classification = max(
+        (finding["classification"] for finding in operational_findings),
+        key=risk_levels.__getitem__,
+        default="Undetermined",
     )
+    review_reasons = []
+    validation_findings = iter(
+        finding for finding in findings if finding["rule"].startswith("validation_")
+    )
+    for issue in validation["issues"]:
+        finding = next(validation_findings)
+        review_reasons.append({
+            "source": "validation",
+            "field": issue["field"],
+            "code": issue["code"],
+            "message": issue["message"],
+            "evidence": deepcopy(finding["evidence"]),
+        })
+
+    needs_review = validation["requires_human_review"]
+    # Kept for existing consumers during the migration. New presentation and
+    # reporting code must use the two explicit dimensions below.
+    classification = "Needs Human Review" if needs_review else operational_classification
     return {
         "classification": classification,
+        "operational_risk": {
+            "classification": operational_classification,
+            "findings": deepcopy(operational_findings),
+        },
+        "human_review": {"required": needs_review, "reasons": review_reasons},
         "assessment_date": assessment_date.isoformat(),
         "approaching_deadline_days": approaching_deadline_days,
         "requires_human_review": needs_review,
