@@ -72,14 +72,16 @@ ResolveIQ is a collaborative project by **Michelle Sainsbury and Huma Ali**.
   and dashboard implementation and usability refinements
   ([PR #8](https://github.com/Michelle-Sainsbury/resolveiq/pull/8)). She also
   reviewed and tested shared changes, identifying a runner defect where a report
-  could overwrite the input ticket file.
+  could overwrite the input ticket file, and contributed the Showcase video in
+  [`docs/showcase/ResolveIQ_Showcase.mp4`](docs/showcase/ResolveIQ_Showcase.mp4).
 - **Huma Ali:** Led synthetic fixtures and expected results
   ([PR #4](https://github.com/Michelle-Sainsbury/resolveiq/pull/4)), evidence-preserving
   portfolio reporting ([PR #5](https://github.com/Michelle-Sainsbury/resolveiq/pull/5)),
   the reporting runner, the input/output collision fix, and its regression tests
   ([PR #6](https://github.com/Michelle-Sainsbury/resolveiq/pull/6)), and the walkthrough
   and sample brief ([PR #7](https://github.com/Michelle-Sainsbury/resolveiq/pull/7)).
-  She tested the reporting workflow and documented its limitations.
+  She tested the reporting workflow, documented its limitations, and authored the
+  six-slide deck in [`docs/showcase/ResolveIQ_Presentation.pptx`](docs/showcase/ResolveIQ_Presentation.pptx).
 
 Huma reviewed the validation and normalization PRs. GitHub's merge records
 show that Michelle merged PRs #1–#6, and Huma merged PRs #7 and #8 with
@@ -120,6 +122,13 @@ The screenshot was captured from a November 2026 demonstration.
 Client B has eight tickets: 0 High, 1 Medium, 2 Low, and 5 needing human review.
 The capture predates a display refinement that adds ticket titles to the cards.
 
+### Showcase presentation and video
+
+The [six-slide presentation](docs/showcase/ResolveIQ_Presentation.pptx) and
+[combined slide-and-product showcase video](docs/showcase/ResolveIQ_Showcase.mp4)
+are retained in GitHub. The video runtime is 3:55.52. Both use synthetic project
+data. Showcase media is excluded from the Vercel deployment bundle.
+
 ### Run the browser dashboard
 
 From the repository root:
@@ -133,6 +142,13 @@ brief data and provides client-scoped ticket details, evidence, JSON/CSV intake
 previews, and report viewing and downloads. It does not change source tickets or
 send messages. See the [dashboard guide](docs/dashboard.md) for setup, browser
 checks, and limitations.
+
+### Vercel preview
+
+Vercel-compatible routing and Python function adapters are included on this
+branch. No live URL has been verified, and no Vercel deployment has been created.
+See the [Vercel preview guide](docs/deployment.md) for setup, verification, and
+the synthetic-data-only security boundary.
 
 ### Run the command-line demo
 
@@ -231,7 +247,9 @@ Verification on macOS with Python 3.9.6 against the shared implementation at
 | Portfolio brief | 43 |
 | Reporting runner | 21 |
 | Dashboard (Python) | 21 |
-| **Python total** | **136** |
+| Shared ticket pipeline | 2 |
+| Vercel adapter | 8 |
+| **Python total** | **146** |
 | Dashboard (Playwright/Chrome) | 32 |
 
 Python: zero failures, errors, or skips. Browser: zero failures or page errors.

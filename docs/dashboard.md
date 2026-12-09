@@ -82,19 +82,22 @@ Record references retain original batch positions; missing IDs are never invente
 
 ## Data isolation and safeguards
 
-This is a **single-user localhost demo**, not a deployed multi-user service.
-The server binds only to 127.0.0.1. It rejects unexpected Host/Origin values,
-serves only allowlisted UI files, disables caching, and applies a content security
-policy without third-party assets. Source text is rendered with textContent.
-The API offers no source-ticket update, assignment, closure, or communications
-route. POST /api/intake calculates a preview only. Data-quality review remains
-separate from operational approval; every operational action still requires a
-human. No approval is granted by this dashboard.
+The local server is a **single-user localhost demo**. A separate Vercel adapter
+can serve the same dashboard and API for synthetic-data previews; no public
+deployment has been verified. Both modes reject untrusted hosts/origins, disable
+caching, and apply a content security policy without third-party assets. Source
+text is rendered with `textContent`. The API offers no source-ticket update,
+assignment, closure, or communications route. `POST /api/intake` calculates an
+in-memory preview only. Data-quality review remains separate from operational
+approval; every operational action still requires a human. No approval is
+granted by this dashboard.
 
 The queue is an explicit batch-review workspace. It is not mixed into a client
-report. Client-ID filtering is not user authentication: do not deploy this demo
-with real client data without authentication, authorization, TLS, and operational
-security review. A user can intentionally select any synthetic client in this demo.
+report. Client-ID filtering is not user authentication. The Vercel adapter has no
+login or role-based authorization; use synthetic data only and do not upload real
+client data. A user can intentionally select any synthetic client in the demo.
+See the [Vercel preview guide](deployment.md) for the deployment boundary and
+checks required before sharing a preview.
 
 ## PRD coverage and remaining backend work
 
@@ -134,8 +137,10 @@ High finding. These are generated fixture results, not production measurements.
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
 
-The HTTP tests bind an ephemeral localhost port. In a sandbox, permission to bind
-localhost may be required. Existing validation/risk/brief/runner tests are unchanged.
+The HTTP and Vercel-adapter tests bind an ephemeral localhost port. In a sandbox,
+permission to bind localhost may be required. The adapter tests exercise the
+same BaseHTTPRequestHandler class shape documented by Vercel and the existing
+validation, risk, brief, and runner behavior.
 
 Real-browser checks are optional development tooling, not runtime dependencies.
 With Node, Playwright, and an installed Chrome executable:
