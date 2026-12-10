@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,10 @@ class VercelAdapterTests(unittest.TestCase):
             with self.subTest(route=name):
                 self.assertTrue(isinstance(handler, type))
                 self.assertTrue(issubclass(handler, BaseHTTPRequestHandler))
+                source = (ROOT / "api" / f"{name}.py").read_text(encoding="utf-8")
+                module = ast.parse(source)
+                self.assertTrue(any(isinstance(node, ast.ClassDef) and node.name == "handler"
+                                    for node in module.body))
 
     def test_generated_brief_uses_explicit_date_and_human_approval(self):
         handler = make_vercel_handler(root=ROOT, environ=ENV)
